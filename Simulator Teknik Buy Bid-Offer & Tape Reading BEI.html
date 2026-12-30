@@ -1,0 +1,1759 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IDX TapePro × BNF — Simulator Kotegawa Mean-Reversion & Bid-Offer BEI</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            terminal: {
+              bg: '#090d16',
+              panel: '#0f1623',
+              card: '#151e2e',
+              border: '#1f2b40',
+              hover: '#1b263b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom scrollbar untuk nuansa terminal trading */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #090d16;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #23314a;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #344769;
+    }
+    @keyframes flashGreen {
+      0% { background-color: rgba(16, 185, 129, 0.35); }
+      100% { background-color: transparent; }
+    }
+    @keyframes flashRed {
+      0% { background-color: rgba(239, 68, 68, 0.35); }
+      100% { background-color: transparent; }
+    }
+    .flash-green {
+      animation: flashGreen 0.45s ease-out;
+    }
+    .flash-red {
+      animation: flashRed 0.45s ease-out;
+    }
+  </style>
+</head>
+<body class="bg-terminal-bg text-slate-200 font-sans antialiased min-h-screen flex flex-col selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Top Header / Ticker Info & Controls -->
+  <header class="bg-terminal-panel border-b border-terminal-border sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand & Stock Ticker -->
+      <div class="flex items-center gap-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/20 font-bold text-slate-950 font-mono text-xs">
+            BNF
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-white tracking-tight text-base sm:text-lg">TapePro × BNF</span>
+              <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">KOTEGAWA + ORDER BOOK</span>
+            </div>
+            <p class="text-xs text-slate-400 hidden sm:block">Kombinasi Deviasi MA 25 (BNF) & Konfirmasi Bid-Offer / Running Trade</p>
+          </div>
+        </div>
+
+        <div class="h-8 w-px bg-terminal-border hidden md:block"></div>
+
+        <!-- Ticker Price & MA25 Deviation Display -->
+        <div class="flex items-center gap-3 bg-terminal-card px-3 py-1.5 rounded-xl border border-terminal-border">
+          <div>
+            <div class="flex items-center gap-1.5">
+              <span id="tickerCode" class="font-mono font-bold text-white text-sm sm:text-base">ASII-BNF</span>
+              <span id="tickFractionBadge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">Fraksi: Rp5</span>
+            </div>
+            <div class="text-[11px] text-slate-400">MA 25: <span id="ma25HeaderText" class="font-mono text-cyan-300 font-semibold">1,000</span></div>
+          </div>
+          <div class="text-right pl-2 border-l border-terminal-border">
+            <div id="lastPriceDisplay" class="font-mono font-bold text-lg sm:text-xl text-rose-400 leading-none">850</div>
+            <div id="maDeviationBadge" class="font-mono text-[11px] font-bold text-rose-400 mt-0.5">Deviasi: -15.00%</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Simulation Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Scenario Selector -->
+        <div class="flex items-center gap-1.5 bg-terminal-card p-1 rounded-xl border border-terminal-border">
+          <label for="scenarioSelect" class="text-xs text-slate-400 pl-2 hidden xl:inline">Skenario BNF:</label>
+          <select id="scenarioSelect" class="bg-transparent text-xs sm:text-sm font-medium text-white focus:outline-none px-2 py-1.5 rounded-lg cursor-pointer max-w-[240px] sm:max-w-none">
+            <option value="bnf_rebound" class="bg-terminal-panel">1. BNF Extreme Panic Rebound + Absorption</option>
+            <option value="bnf_falling_knife" class="bg-terminal-panel">2. BNF Falling Knife / Fake Bid Trap</option>
+            <option value="laggard_breakout" class="bg-terminal-panel">3. Laggard Catch-Up + Breakout Offer</option>
+            <option value="mean_reversion_tp" class="bg-terminal-panel">4. Mean-Reversion Target / Distribusi Pucuk</option>
+          </select>
+        </div>
+
+        <!-- Speed Control -->
+        <div class="flex items-center bg-terminal-card p-1 rounded-xl border border-terminal-border text-xs font-mono">
+          <button data-speed="1200" class="speed-btn px-2 py-1 rounded-lg text-slate-400 hover:text-white transition cursor-pointer">0.5x</button>
+          <button data-speed="650" class="speed-btn px-2 py-1 rounded-lg bg-slate-700 text-white font-semibold transition cursor-pointer">1x</button>
+          <button data-speed="300" class="speed-btn px-2 py-1 rounded-lg text-slate-400 hover:text-white transition cursor-pointer">2x</button>
+        </div>
+
+        <!-- Play/Pause & Reset -->
+        <button id="togglePlayBtn" class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm transition flex items-center gap-1.5 cursor-pointer">
+          <span id="playIcon">❚❚</span>
+          <span id="playText">Pause</span>
+        </button>
+
+        <button id="resetSimBtn" class="px-3 py-2 rounded-xl bg-terminal-card hover:bg-terminal-hover border border-terminal-border text-slate-300 text-xs sm:text-sm font-medium transition cursor-pointer">
+          Reset
+        </button>
+
+        <button id="openGuideBtn" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs sm:text-sm font-medium transition cursor-pointer">
+          Strategi BNF
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Scenario Context Banner -->
+  <div class="bg-terminal-card/70 border-b border-terminal-border">
+    <div class="max-w-[1600px] mx-auto px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+      <div class="flex items-start sm:items-center gap-2">
+        <span class="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-semibold shrink-0">SETUP BNF + TAPE</span>
+        <span id="scenarioSummaryText" class="text-slate-300 leading-relaxed">
+          Harga mengalami panic selling ekstrem (-16% di bawah MA 25). Tunggu HAKI mereda dan Best Bid bertahan kuat sebelum masuk!
+        </span>
+      </div>
+      <div class="flex items-center gap-4 shrink-0 font-mono text-[11px] text-slate-400">
+        <span>Target BNF: <strong class="text-cyan-300">Mean-Reversion MA 25</strong></span>
+        <span>Fee: <strong class="text-slate-200">0.15% / 0.25%</strong></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP ROW: CHART HARGA & INDIKATOR MA 25 DEVIATION (BNF KOTEGAWA) -->
+  <section class="max-w-[1600px] w-full mx-auto px-3 sm:px-4 pt-3 sm:pt-4">
+    <div class="bg-terminal-panel border border-terminal-border rounded-2xl p-3 sm:p-4 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <div>
+            <h2 class="font-semibold text-white text-sm sm:text-base flex items-center gap-2">
+              Grafik Harga & Deviasi MA 25 (Radar Takashi Kotegawa)
+              <span id="bnfZoneBadge" class="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                EXTREME BNF REBOUND ZONE
+              </span>
+            </h2>
+            <p class="text-[11px] text-slate-400">Memantau jarak ekstrem harga terhadap rata-rata 25 periode untuk peluang pantulan *mean-reversion*</p>
+          </div>
+        </div>
+
+        <!-- Legend & Live Deviation Stats -->
+        <div class="flex flex-wrap items-center gap-3 sm:gap-5 text-xs font-mono bg-terminal-card px-3 py-2 rounded-xl border border-terminal-border">
+          <div class="flex items-center gap-1.5">
+            <span class="w-3 h-0.5 bg-cyan-400 inline-block"></span>
+            <span class="text-slate-400">MA 25:</span>
+            <span id="chartMa25Val" class="text-cyan-300 font-bold">Rp1,000</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-sm bg-emerald-500/40 border border-emerald-400 inline-block"></span>
+            <span class="text-slate-400">Jarak ke MA 25:</span>
+            <span id="chartDevVal" class="text-rose-400 font-bold">-15.50%</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="text-slate-400">Potensi Upside ke MA 25:</span>
+            <span id="chartUpsideVal" class="text-emerald-400 font-bold">+18.34%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Responsive Canvas for Candlestick + MA25 + Deviation Bands -->
+      <div class="relative w-full h-[210px] sm:h-[240px] bg-terminal-bg rounded-xl border border-terminal-border overflow-hidden">
+        <canvas id="bnfChartCanvas" class="w-full h-full block"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Workspace Grid -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- COLUMN 1: ORDER BOOK (BID - OFFER 10 LEVEL) (5 cols on lg) -->
+    <section class="lg:col-span-5 bg-terminal-panel border border-terminal-border rounded-2xl flex flex-col overflow-hidden shadow-xl">
+      <div class="px-4 py-3 border-b border-terminal-border flex items-center justify-between">
+        <div>
+          <h2 class="font-semibold text-white text-sm sm:text-base flex items-center gap-2">
+            Order Book 10 Level (Bid & Offer)
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" id="liveDot"></span>
+          </h2>
+          <p class="text-[11px] text-slate-400">Klik baris harga untuk menyalin ke form order</p>
+        </div>
+        <div class="text-right font-mono text-xs">
+          <div class="text-slate-400">Spread: <span id="spreadDisplay" class="text-white font-semibold">1 tick (Rp5)</span></div>
+          <div class="text-[11px] text-slate-500">Total Vol: <span id="totalVolumeDisplay" class="text-slate-300">0</span> lot</div>
+        </div>
+      </div>
+
+      <!-- Bid vs Offer Ratio Bar -->
+      <div class="px-4 py-2 bg-terminal-card/50 border-b border-terminal-border">
+        <div class="flex justify-between text-[11px] font-mono mb-1">
+          <span class="text-emerald-400">Bid: <strong id="totalBidLotText">0</strong> lot (<span id="bidPctText">50%</span>)</span>
+          <span class="text-rose-400">Offer: <strong id="totalOfferLotText">0</strong> lot (<span id="offerPctText">50%</span>)</span>
+        </div>
+        <div class="w-full h-1.5 bg-rose-500/40 rounded-full overflow-hidden flex">
+          <div id="bidRatioBar" class="bg-emerald-500 h-full transition-all duration-300" style="width: 50%"></div>
+        </div>
+      </div>
+
+      <!-- Order Book Table Header -->
+      <div class="grid grid-cols-12 px-3 py-2 bg-terminal-bg/60 border-b border-terminal-border text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+        <div class="col-span-2 text-left">Freq</div>
+        <div class="col-span-2 text-right pr-1.5">Bid Lot</div>
+        <div class="col-span-2 text-right pr-2 border-r border-terminal-border text-emerald-400">Bid</div>
+        <div class="col-span-2 text-left pl-2 text-rose-400">Offer</div>
+        <div class="col-span-2 text-right pl-1.5">Off Lot</div>
+        <div class="col-span-2 text-right">Freq</div>
+      </div>
+
+      <!-- Order Book Rows Container -->
+      <div id="orderBookBody" class="divide-y divide-terminal-border/50 font-mono text-xs sm:text-sm flex-1 overflow-y-auto">
+        <!-- Diisi dinamis oleh JS -->
+      </div>
+
+      <!-- Active Queue Indicator -->
+      <div class="px-4 py-2.5 bg-terminal-bg/80 border-t border-terminal-border flex items-center justify-between text-xs">
+        <span class="text-slate-400">Status Antrean Anda:</span>
+        <span id="myQueueBadge" class="hidden px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40 font-mono font-semibold">
+          Antre Buy: 0 lot
+        </span>
+      </div>
+    </section>
+
+    <!-- COLUMN 2: RUNNING TRADE (TAPE) (3 cols on lg) -->
+    <section class="lg:col-span-3 bg-terminal-panel border border-terminal-border rounded-2xl flex flex-col overflow-hidden shadow-xl max-h-[680px]">
+      <div class="px-4 py-3 border-b border-terminal-border">
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold text-white text-sm sm:text-base">Running Trade</h2>
+          <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">LIVE TAPE</span>
+        </div>
+        <!-- HAKA vs HAKI Pressure Meter -->
+        <div class="mt-2">
+          <div class="flex justify-between text-[11px] font-mono mb-1">
+            <span id="hakaSpeedText" class="text-emerald-400 font-semibold">HAKA: 0</span>
+            <span id="hakiSpeedText" class="text-rose-400 font-semibold">HAKI: 0</span>
+          </div>
+          <div class="w-full h-1.5 bg-rose-500/40 rounded-full overflow-hidden">
+            <div id="tapePressureBar" class="bg-emerald-500 h-full transition-all duration-300" style="width: 50%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Running Trade Header -->
+      <div class="grid grid-cols-12 px-3 py-2 bg-terminal-bg/60 border-b border-terminal-border text-[11px] font-semibold text-slate-400 uppercase">
+        <div class="col-span-3">Waktu</div>
+        <div class="col-span-3 text-right">Harga</div>
+        <div class="col-span-3 text-right">Lot</div>
+        <div class="col-span-3 text-right">Aksi</div>
+      </div>
+
+      <!-- Running Trade Stream -->
+      <div id="runningTradeList" class="divide-y divide-terminal-border/40 font-mono text-xs flex-1 overflow-y-auto">
+        <!-- Diisi dinamis oleh JS -->
+      </div>
+    </section>
+
+    <!-- COLUMN 3: BNF + TAPE CHECKLIST & VIRTUAL EXECUTION (4 cols on lg) -->
+    <section class="lg:col-span-4 flex flex-col gap-4">
+
+      <!-- 4-Point BNF + Tape Reading Checklist Card -->
+      <div id="signalCard" class="bg-terminal-panel border border-terminal-border rounded-2xl p-4 shadow-xl transition-colors duration-300">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Checklist Gabungan BNF + Tape</span>
+          <span id="signalBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40">
+            MENGAMATI...
+          </span>
+        </div>
+        <h3 id="signalTitle" class="text-base font-bold text-white mb-1">Evaluasi 4 Syarat Entry Kotegawa</h3>
+        <p id="signalDesc" class="text-xs text-slate-300 leading-relaxed mb-3">
+          BNF tidak asal menangkap pisau jatuh: syarat deviasi MA 25 wajib dikonfirmasi oleh meredanya HAKI dan ketahanan Best Bid.
+        </p>
+
+        <!-- 4 Automated Checklist Items -->
+        <div class="grid grid-cols-2 gap-2 mb-3 text-xs">
+          <div id="chkMa25" class="flex items-center gap-2 bg-terminal-card px-2.5 py-2 rounded-xl border border-terminal-border">
+            <span class="chk-icon font-mono font-bold text-slate-500">[ ]</span>
+            <div>
+              <div class="font-semibold text-slate-200 text-[11px]">1. Deviasi MA 25</div>
+              <div id="chkMa25Sub" class="text-[10px] text-slate-400 font-mono">Target ≤ -10%</div>
+            </div>
+          </div>
+          <div id="chkHakiSlow" class="flex items-center gap-2 bg-terminal-card px-2.5 py-2 rounded-xl border border-terminal-border">
+            <span class="chk-icon font-mono font-bold text-slate-500">[ ]</span>
+            <div>
+              <div class="font-semibold text-slate-200 text-[11px]">2. HAKI Mereda</div>
+              <div id="chkHakiSlowSub" class="text-[10px] text-slate-400 font-mono">Tekanan jual turun</div>
+            </div>
+          </div>
+          <div id="chkBidHold" class="flex items-center gap-2 bg-terminal-card px-2.5 py-2 rounded-xl border border-terminal-border">
+            <span class="chk-icon font-mono font-bold text-slate-500">[ ]</span>
+            <div>
+              <div class="font-semibold text-slate-200 text-[11px]">3. Bid Bertahan</div>
+              <div id="chkBidHoldSub" class="text-[10px] text-slate-400 font-mono">Refill & non-fake</div>
+            </div>
+          </div>
+          <div id="chkHakaConfirm" class="flex items-center gap-2 bg-terminal-card px-2.5 py-2 rounded-xl border border-terminal-border">
+            <span class="chk-icon font-mono font-bold text-slate-500">[ ]</span>
+            <div>
+              <div class="font-semibold text-slate-200 text-[11px]">4. Konfirmasi HAKA</div>
+              <div id="chkHakaConfirmSub" class="text-[10px] text-slate-400 font-mono">Pantulan aktif</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 Micro Indicators -->
+        <div class="grid grid-cols-3 gap-2 pt-2 border-t border-terminal-border text-center font-mono">
+          <div class="bg-terminal-card rounded-xl p-2 border border-terminal-border/70">
+            <div class="text-[10px] text-slate-400">Zona BNF</div>
+            <div id="indBnfStatus" class="text-xs font-bold text-cyan-300 mt-0.5">Oversold</div>
+          </div>
+          <div class="bg-terminal-card rounded-xl p-2 border border-terminal-border/70">
+            <div class="text-[10px] text-slate-400">Pertahanan Bid</div>
+            <div id="indBidDefense" class="text-xs font-bold text-slate-200 mt-0.5">Stabil</div>
+          </div>
+          <div class="bg-terminal-card rounded-xl p-2 border border-terminal-border/70">
+            <div class="text-[10px] text-slate-400">Kualitas Tape</div>
+            <div id="indTapeFlow" class="text-xs font-bold text-slate-200 mt-0.5">Seimbang</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Virtual Portfolio & Order Execution Panel -->
+      <div class="bg-terminal-panel border border-terminal-border rounded-2xl p-4 shadow-xl flex-1 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="font-semibold text-white text-sm sm:text-base">Eksekusi Trading Virtual</h2>
+            <span class="text-xs font-mono text-slate-400">Modal: Rp100.000.000</span>
+          </div>
+
+          <!-- Portfolio Summary Grid -->
+          <div class="grid grid-cols-2 gap-2.5 mb-3 font-mono">
+            <div class="bg-terminal-card p-3 rounded-xl border border-terminal-border">
+              <div class="text-[11px] text-slate-400">Buying Power (Cash)</div>
+              <div id="cashDisplay" class="text-sm sm:text-base font-bold text-white mt-0.5">Rp100,000,000</div>
+            </div>
+            <div class="bg-terminal-card p-3 rounded-xl border border-terminal-border">
+              <div class="text-[11px] text-slate-400">Posisi Saham</div>
+              <div class="text-sm sm:text-base font-bold text-white mt-0.5">
+                <span id="posLotDisplay">0</span> <span class="text-xs font-normal text-slate-400">lot</span>
+                <span id="avgPriceDisplay" class="text-[11px] text-slate-400 block">Avg: -</span>
+              </div>
+            </div>
+            <div class="bg-terminal-card p-3 rounded-xl border border-terminal-border">
+              <div class="text-[11px] text-slate-400">Floating PnL (Net Fee)</div>
+              <div id="unrealizedPnlDisplay" class="text-sm sm:text-base font-bold text-slate-300 mt-0.5">Rp0 (0.00%)</div>
+            </div>
+            <div class="bg-terminal-card p-3 rounded-xl border border-terminal-border">
+              <div class="text-[11px] text-slate-400">Realized PnL</div>
+              <div id="realizedPnlDisplay" class="text-sm sm:text-base font-bold text-slate-300 mt-0.5">Rp0</div>
+            </div>
+          </div>
+
+          <!-- Risk/Reward Ratio Estimation Bar -->
+          <div class="bg-terminal-card/80 border border-terminal-border rounded-xl px-3 py-2 mb-3 flex items-center justify-between text-xs font-mono">
+            <div>
+              <span class="text-slate-400">Target MA 25:</span>
+              <span id="rrTargetPrice" class="text-cyan-300 font-bold ml-1">Rp1,000</span>
+            </div>
+            <div>
+              <span class="text-slate-400">Est. R/R (SL -2 tick):</span>
+              <span id="rrRatioDisplay" class="text-emerald-400 font-bold ml-1">1 : 4.5</span>
+            </div>
+          </div>
+
+          <!-- Order Inputs -->
+          <div class="space-y-3 mb-4">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Harga Order (Rp)</label>
+                <div class="flex items-center bg-terminal-card border border-terminal-border rounded-xl overflow-hidden">
+                  <button id="decPriceBtn" class="px-3 py-2 text-slate-300 hover:bg-terminal-hover font-mono font-bold cursor-pointer">-</button>
+                  <input id="orderPriceInput" type="number" class="w-full bg-transparent text-center font-mono font-bold text-white text-sm focus:outline-none" value="855" />
+                  <button id="incPriceBtn" class="px-3 py-2 text-slate-300 hover:bg-terminal-hover font-mono font-bold cursor-pointer">+</button>
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Jumlah Lot</label>
+                <div class="flex items-center bg-terminal-card border border-terminal-border rounded-xl overflow-hidden">
+                  <button id="decLotBtn" class="px-3 py-2 text-slate-300 hover:bg-terminal-hover font-mono font-bold cursor-pointer">-</button>
+                  <input id="orderLotInput" type="number" min="1" class="w-full bg-transparent text-center font-mono font-bold text-white text-sm focus:outline-none" value="100" />
+                  <button id="incLotBtn" class="px-3 py-2 text-slate-300 hover:bg-terminal-hover font-mono font-bold cursor-pointer">+</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Quick Lot Presets & Est Value -->
+            <div class="flex items-center justify-between text-xs">
+              <div class="flex gap-1.5 font-mono">
+                <button data-lot="50" class="preset-lot px-2.5 py-1 rounded-lg bg-terminal-card hover:bg-terminal-hover border border-terminal-border text-slate-300 cursor-pointer">50</button>
+                <button data-lot="100" class="preset-lot px-2.5 py-1 rounded-lg bg-terminal-card hover:bg-terminal-hover border border-terminal-border text-slate-300 cursor-pointer">100</button>
+                <button data-lot="250" class="preset-lot px-2.5 py-1 rounded-lg bg-terminal-card hover:bg-terminal-hover border border-terminal-border text-slate-300 cursor-pointer">250</button>
+                <button id="maxLotBtn" class="px-2.5 py-1 rounded-lg bg-terminal-card hover:bg-terminal-hover border border-terminal-border text-emerald-400 cursor-pointer">Max</button>
+              </div>
+              <div class="text-slate-400 font-mono">
+                Est: <span id="estValueDisplay" class="text-white font-semibold">Rp8,562,825</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="grid grid-cols-2 gap-2.5 mb-2.5">
+            <button id="buyHakaBtn" class="py-3 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-bold text-xs sm:text-sm transition shadow-lg shadow-emerald-500/20 flex flex-col items-center justify-center cursor-pointer">
+              <span>BUY HAKA (Best Offer)</span>
+              <span id="btnBestOfferSub" class="font-mono text-[11px] font-semibold opacity-85">@ Rp855</span>
+            </button>
+            <button id="buyBidBtn" class="py-3 px-3 rounded-xl bg-teal-600/25 hover:bg-teal-600/35 border border-teal-500/50 active:scale-[0.99] text-teal-300 font-bold text-xs sm:text-sm transition flex flex-col items-center justify-center cursor-pointer">
+              <span>ANTRE BUY (Best Bid)</span>
+              <span id="btnBestBidSub" class="font-mono text-[11px] font-normal text-teal-200/80">@ Rp850</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <button id="sellHakiBtn" class="py-2.5 px-3 rounded-xl bg-rose-500 hover:bg-rose-400 active:scale-[0.99] text-white font-bold text-xs sm:text-sm transition shadow-lg shadow-rose-500/20 flex flex-col items-center justify-center cursor-pointer">
+              <span>SELL HAKI (TP / Cut Loss)</span>
+              <span id="btnSellBidSub" class="font-mono text-[11px] font-normal opacity-90">@ Rp850</span>
+            </button>
+            <button id="cancelQueueBtn" class="py-2.5 px-3 rounded-xl bg-terminal-card hover:bg-terminal-hover border border-terminal-border text-slate-300 font-semibold text-xs sm:text-sm transition flex flex-col items-center justify-center cursor-pointer">
+              <span>Batal Antrean Beli</span>
+              <span id="btnCancelSub" class="font-mono text-[11px] text-slate-400">0 lot antre</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Educational Feedback Log -->
+        <div class="mt-4 pt-3 border-t border-terminal-border">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold text-slate-300">Evaluasi Mentor BNF + Tape Reading</span>
+            <span class="text-[10px] text-slate-500 font-mono">Otomatis per aksi</span>
+          </div>
+          <div id="feedbackBox" class="bg-terminal-bg border border-terminal-border rounded-xl p-3 text-xs text-slate-300 leading-relaxed min-h-[78px] max-h-[120px] overflow-y-auto">
+            Pantau <strong>Deviasi MA 25</strong> di grafik atas, lalu gunakan <strong>Order Book & Running Trade</strong> sebagai pemicu eksekusi agar tidak tertipu <em>falling knife</em>.
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- Educational Modal: Panduan Strategi Gabungan BNF Takashi Kotegawa + Order Book -->
+  <div id="guideModal" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-terminal-panel border border-terminal-border rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl">
+      <div class="flex items-center justify-between pb-3 border-b border-terminal-border">
+        <h3 class="text-lg font-bold text-white">Panduan Strategi BNF (Takashi Kotegawa) × Bid-Offer</h3>
+        <button id="closeGuideBtn" class="w-8 h-8 rounded-lg bg-terminal-card hover:bg-terminal-hover text-slate-300 flex items-center justify-center font-bold cursor-pointer">✕</button>
+      </div>
+
+      <div class="space-y-4 mt-4 text-xs sm:text-sm text-slate-300 leading-relaxed">
+        <div class="bg-terminal-card p-3.5 rounded-xl border border-cyan-500/30">
+          <h4 class="font-bold text-cyan-300 mb-1">1. Filter Pertama: Deviasi Ekstrem MA 25 (Konsep Kotegawa)</h4>
+          <p>Takashi Kotegawa mencari saham likuid yang jatuh terlalu jauh di bawah rata-rata <strong>MA 25</strong> (misalnya -12% hingga -20%) akibat kepanikan sesaat. Targetnya bukan menahan sampai tren berubah jangka panjang, melainkan <strong>pantulan *mean-reversion* kembali mendekati MA 25</strong>.</p>
+        </div>
+
+        <div class="bg-terminal-card p-3.5 rounded-xl border border-emerald-500/30">
+          <h4 class="font-bold text-emerald-400 mb-1">2. Filter Kedua: Konfirmasi Order Book & Running Trade</h4>
+          <p>Kelemahan strategi *contrarian* murni adalah risiko menangkap pisau jatuh (*falling knife*). Dengan menggabungkannya bersama <strong>Bid-Offer</strong>, kita menunggu bukti nyata:</p>
+          <ul class="list-disc pl-4 mt-1 space-y-1">
+            <li>Laju sapuan <strong>HAKI</strong> mulai melambat drastis.</li>
+            <li><strong>Best Bid</strong> bertahan kuat (terisi ulang / <em>refill</em> saat disentuh) dan mulai naik bertahap (<em>Bid-Up</em>).</li>
+            <li>Muncul rentetan <strong>HAKA</strong> yang mulai memakan antrean Offer.</li>
+          </ul>
+        </div>
+
+        <div class="bg-terminal-card p-3.5 rounded-xl border border-rose-500/30">
+          <h4 class="font-bold text-rose-400 mb-1">3. Mewaspadai Jebakan Fake Bid / Spoofing Saat Panic Selling</h4>
+          <p>Saat harga turun tajam, pelaku pasar besar sering memajang antrean Bid raksasa di bawah untuk memancing ritel melakukan HAKA, lalu mencabut Bid tersebut dan kembali mengguyur. Jangan Buy sebelum melihat transaksi nyata menyerap Offer.</p>
+        </div>
+
+        <div class="bg-terminal-card p-3.5 rounded-xl border border-amber-500/30">
+          <h4 class="font-bold text-amber-300 mb-1">4. Take Profit & Cut Loss Ketat</h4>
+          <p>Begitu harga memantul mendekati <strong>MA 25</strong> dan antrean Offer di atas mulai menebal disertai HAKI, segera realisasikan profit (<strong>Sell HAKI</strong>). Jika ternyata <em>Best Bid</em> jebol setelah entry, langsung cut loss tanpa melakukan *averaging down*.</p>
+        </div>
+      </div>
+
+      <div class="mt-5 flex justify-end">
+        <button id="gotItBtn" class="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition cursor-pointer">
+          Mulai Latihan BNF + Tape Reading
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container (No alert() used) -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <script>
+    /**
+     * SIMULATOR GABUNGAN BNF (TAKASHI KOTEGAWA) + ORDER BOOK & RUNNING TRADE BEI
+     * Mengintegrasikan perhitungan deviasi MA 25 real-time, grafik candlestick/harga,
+     * 10 level fraksi Bid-Offer BEI, dan mesin evaluasi mentor otomatis.
+     */
+
+    // --- KONSTANTA & ATURAN FRAKSI BEI ---
+    const FEE_BUY = 0.0015;  // 0.15%
+    const FEE_SELL = 0.0025; // 0.25%
+    const INITIAL_CASH = 100000000; // Rp 100.000.000
+
+    function getTickSize(price) {
+      if (price < 200) return 1;
+      if (price < 500) return 2;
+      if (price < 2000) return 5;
+      if (price < 5000) return 10;
+      return 25;
+    }
+
+    function formatRupiah(num) {
+      const sign = num < 0 ? '-' : '';
+      return sign + 'Rp' + Math.abs(Math.round(num)).toLocaleString('id-ID');
+    }
+
+    function formatNumber(num) {
+      return Math.round(num).toLocaleString('id-ID');
+    }
+
+    function getCurrentTimeStr() {
+      const now = new Date();
+      return now.toTimeString().split(' ')[0];
+    }
+
+    // --- STATE SIMULASI ---
+    const state = {
+      isPlaying: true,
+      speedMs: 650,
+      scenario: 'bnf_rebound',
+      tickCount: 0,
+      ma25Price: 1000,
+      openPrice: 850,
+      lastPrice: 850,
+      bestBid: 850,
+      bestOffer: 855,
+      candles: [], // Array of { open, high, low, close, ma25 }
+      currentCandle: null,
+      bids: [],    // 10 levels: { price, lot, freq, isFake }
+      offers: [],  // 10 levels: { price, lot, freq, isWall }
+      trades: [],  // { time, price, lot, type: 'HAKA' | 'HAKI' }
+      totalVolume: 0,
+      recentHakaLots: 0,
+      recentHakiLots: 0,
+      // Portfolio state
+      cash: INITIAL_CASH,
+      posLot: 0,
+      avgPrice: 0,
+      realizedPnl: 0,
+      queuedBuy: null, // { price, lot, aheadLot }
+      timerId: null
+    };
+
+    // --- KONFIGURASI 4 SKENARIO BNF + TAPE READING ---
+    const SCENARIO_INFO = {
+      bnf_rebound: {
+        ticker: 'ASII-BNF',
+        ma25: 1000,
+        startPrice: 845,
+        summary: 'Skenario 1 (BNF Extreme Panic Rebound): Harga jatuh -15.5% di bawah MA 25 (Rp1.000). Amati HAKI yang mulai mereda dan Best Bid yang bertahan/refill kuat sebelum Buy!'
+      },
+      bnf_falling_knife: {
+        ticker: 'GOTO-BNF',
+        ma25: 1000,
+        startPrice: 860,
+        summary: 'Skenario 2 (BNF Falling Knife / Fake Bid Trap): Harga sudah -14% di bawah MA 25, namun Bid tebal di bawah hanyalah Spoofing yang dicabut lalu diguyur HAKI. Jangan terkecoh!'
+      },
+      laggard_breakout: {
+        ticker: 'BMRI-BNF',
+        ma25: 1000,
+        startPrice: 915,
+        summary: 'Skenario 3 (Laggard Catch-Up + Breakout Offer): Saham tertinggal sektor mulai memantul dari area oversold. Antrean Offer mulai habis dimakan HAKA beruntun!'
+      },
+      mean_reversion_tp: {
+        ticker: 'TLKM-BNF',
+        ma25: 1000,
+        startPrice: 985,
+        summary: 'Skenario 4 (Mean-Reversion Target / Distribusi Pucuk): Pantulan BNF sudah mendekati target MA 25 (Rp1.000). Offer menebal & HAKI meningkat—waktunya Take Profit, bukan Buy!'
+      }
+    };
+
+    // --- INISIALISASI SKENARIO & HISTORI CANDLE MA 25 ---
+    function initScenario(scenarioKey) {
+      state.scenario = scenarioKey;
+      state.tickCount = 0;
+      const info = SCENARIO_INFO[scenarioKey];
+      state.ma25Price = info.ma25;
+      state.openPrice = info.startPrice;
+      state.lastPrice = info.startPrice;
+      state.bestBid = info.startPrice;
+      state.bestOffer = info.startPrice + getTickSize(info.startPrice);
+      state.trades = [];
+      state.totalVolume = 28400;
+      state.recentHakaLots = 120;
+      state.recentHakiLots = 180;
+      state.queuedBuy = null;
+
+      document.getElementById('tickerCode').textContent = info.ticker;
+      document.getElementById('scenarioSummaryText').textContent = info.summary;
+      document.getElementById('orderPriceInput').value = state.bestOffer;
+
+      seedHistoricalCandles();
+      buildOrderBookForScenario();
+      seedInitialTrades();
+      renderAll();
+    }
+
+    function seedHistoricalCandles() {
+      state.candles = [];
+      const totalHist = 36;
+      const targetMa = state.ma25Price;
+      const endPrice = state.lastPrice;
+
+      // Simulasikan histori harga dari area MA 25 lalu turun tajam (atau mulai memantul) menuju startPrice
+      for (let i = 0; i < totalHist; i++) {
+        const progress = i / (totalHist - 1);
+        let baseP;
+        if (progress < 0.45) {
+          // Awalnya bergerak stabil di sekitar MA 25
+          baseP = targetMa + Math.sin(i * 0.7) * 15;
+        } else {
+          // Fase penurunan/pergerakan menuju titik awal skenario
+          const dropProgress = (progress - 0.45) / 0.55;
+          baseP = targetMa + (endPrice - targetMa) * Math.pow(dropProgress, 1.15);
+        }
+
+        const tick = getTickSize(baseP);
+        const alignedClose = Math.round(baseP / tick) * tick;
+        const alignedOpen = i === 0 ? alignedClose : state.candles[i - 1].close;
+        const high = Math.max(alignedOpen, alignedClose) + tick * Math.floor(Math.random() * 2 + 1);
+        const low = Math.min(alignedOpen, alignedClose) - tick * Math.floor(Math.random() * 2 + 1);
+
+        state.candles.push({
+          open: alignedOpen,
+          high,
+          low,
+          close: alignedClose,
+          ma25: targetMa
+        });
+      }
+
+      state.currentCandle = {
+        open: state.lastPrice,
+        high: state.lastPrice,
+        low: state.lastPrice,
+        close: state.lastPrice,
+        ma25: state.ma25Price
+      };
+    }
+
+    // Membangun 10 level Bid-Offer sesuai fraksi harga BEI
+    function buildOrderBookForScenario() {
+      const tick = getTickSize(state.bestBid);
+      state.bids = [];
+      state.offers = [];
+
+      for (let i = 0; i < 10; i++) {
+        const bPrice = Math.max(50, state.bestBid - i * tick);
+        const oPrice = state.bestOffer + i * tick;
+
+        let bLot = Math.floor(400 + Math.random() * 650);
+        let oLot = Math.floor(400 + Math.random() * 650);
+        let isFake = false;
+        let isWall = false;
+
+        if (state.scenario === 'bnf_rebound') {
+          if (i === 0) bLot = 1650;
+          if (i === 1) bLot = 2400;
+          if (i === 1) { oLot = 3400; isWall = true; }
+        } else if (state.scenario === 'bnf_falling_knife') {
+          // Fake bid raksasa di level 1-3 untuk memancing tangkap pisau jatuh
+          if (i === 0) { bLot = 11500; isFake = true; }
+          if (i === 1) { bLot = 14000; isFake = true; }
+          if (i === 2) { bLot = 9000; isFake = true; }
+        } else if (state.scenario === 'laggard_breakout') {
+          if (i === 0) bLot = 1900;
+          if (i === 1) { oLot = 5200; isWall = true; }
+        } else if (state.scenario === 'mean_reversion_tp') {
+          bLot = Math.floor(250 + Math.random() * 300);
+          if (i === 0 || i === 1 || i === 2) {
+            oLot = 4800;
+            isWall = true;
+          }
+        }
+
+        state.bids.push({
+          price: bPrice,
+          lot: bLot,
+          freq: Math.max(3, Math.floor(bLot / 48)),
+          isFake
+        });
+
+        state.offers.push({
+          price: oPrice,
+          lot: oLot,
+          freq: Math.max(3, Math.floor(oLot / 52)),
+          isWall
+        });
+      }
+    }
+
+    function seedInitialTrades() {
+      for (let i = 0; i < 14; i++) {
+        const isHaka = Math.random() > 0.52;
+        state.trades.push({
+          time: getCurrentTimeStr(),
+          price: isHaka ? state.bestOffer : state.bestBid,
+          lot: Math.floor(20 + Math.random() * 95),
+          type: isHaka ? 'HAKA' : 'HAKI'
+        });
+      }
+    }
+
+    // --- MESIN SIMULASI REAL-TIME ---
+    function stepSimulation() {
+      if (!state.isPlaying) return;
+      state.tickCount++;
+
+      // Decay momentum HAKA/HAKI
+      state.recentHakaLots = Math.max(25, Math.floor(state.recentHakaLots * 0.84));
+      state.recentHakiLots = Math.max(25, Math.floor(state.recentHakiLots * 0.84));
+
+      if (state.scenario === 'bnf_rebound') {
+        simulateBnfReboundStep();
+      } else if (state.scenario === 'bnf_falling_knife') {
+        simulateBnfFallingKnifeStep();
+      } else if (state.scenario === 'laggard_breakout') {
+        simulateLaggardBreakoutStep();
+      } else if (state.scenario === 'mean_reversion_tp') {
+        simulateMeanReversionTpStep();
+      }
+
+      // Perbarui candle berjalan setiap beberapa tick
+      updateLiveCandle();
+
+      // Cek apakah antrean beli user terjemput
+      checkQueuedBuyExecution();
+
+      renderAll();
+    }
+
+    function updateLiveCandle() {
+      if (!state.currentCandle) return;
+      state.currentCandle.close = state.lastPrice;
+      state.currentCandle.high = Math.max(state.currentCandle.high, state.lastPrice);
+      state.currentCandle.low = Math.min(state.currentCandle.low, state.lastPrice);
+
+      // Tutup candle setiap 4 tick agar pergerakan grafik terasa hidup
+      if (state.tickCount % 4 === 0) {
+        state.candles.push({ ...state.currentCandle });
+        if (state.candles.length > 48) state.candles.shift();
+        state.currentCandle = {
+          open: state.lastPrice,
+          high: state.lastPrice,
+          low: state.lastPrice,
+          close: state.lastPrice,
+          ma25: state.ma25Price
+        };
+      }
+    }
+
+    function recordTrade(price, lot, type) {
+      state.lastPrice = price;
+      state.totalVolume += lot;
+      if (type === 'HAKA') {
+        state.recentHakaLots += lot;
+      } else {
+        state.recentHakiLots += lot;
+      }
+      state.trades.unshift({
+        time: getCurrentTimeStr(),
+        price,
+        lot,
+        type
+      });
+      if (state.trades.length > 50) state.trades.pop();
+    }
+
+    function shiftBookUp() {
+      const tick = getTickSize(state.bestOffer);
+      state.bestBid = state.bestOffer;
+      state.bestOffer = state.bestBid + tick;
+
+      state.offers.shift();
+      const topOffer = state.offers[state.offers.length - 1];
+      const nextOfferPrice = topOffer ? topOffer.price + tick : state.bestOffer + 9 * tick;
+      state.offers.push({
+        price: nextOfferPrice,
+        lot: Math.floor(450 + Math.random() * 650),
+        freq: Math.floor(9 + Math.random() * 16),
+        isWall: false
+      });
+
+      state.bids.unshift({
+        price: state.bestBid,
+        lot: Math.floor(1300 + Math.random() * 1500),
+        freq: Math.floor(22 + Math.random() * 28),
+        isFake: false
+      });
+      state.bids.pop();
+    }
+
+    function shiftBookDown() {
+      const tick = getTickSize(state.bestBid);
+      if (state.bestBid <= 50) return;
+      state.bestOffer = state.bestBid;
+      state.bestBid = state.bestOffer - tick;
+
+      state.bids.shift();
+      const bottomBid = state.bids[state.bids.length - 1];
+      const nextBidPrice = bottomBid ? bottomBid.price - tick : state.bestBid - 9 * tick;
+      state.bids.push({
+        price: Math.max(50, nextBidPrice),
+        lot: Math.floor(260 + Math.random() * 480),
+        freq: Math.floor(5 + Math.random() * 12),
+        isFake: false
+      });
+
+      state.offers.unshift({
+        price: state.bestOffer,
+        lot: Math.floor(1050 + Math.random() * 1300),
+        freq: Math.floor(20 + Math.random() * 24),
+        isWall: false
+      });
+      state.offers.pop();
+    }
+
+    // Skenario 1: BNF Extreme Panic Rebound + Absorption
+    function simulateBnfReboundStep() {
+      const phase = state.tickCount % 36;
+      const topOffer = state.offers[0];
+      const topBid = state.bids[0];
+
+      if (phase < 9) {
+        // Fase akhir panic selling: HAKI mulai melambat, Best Bid menahan & refill
+        const isHaki = Math.random() > 0.35;
+        const lot = Math.floor(30 + Math.random() * 85);
+        if (isHaki) {
+          recordTrade(topBid.price, lot, 'HAKI');
+          // Refill kuat di area ekstrem oversold BNF
+          topBid.lot = Math.max(1200, topBid.lot - lot + Math.floor(95 + Math.random() * 110));
+        } else {
+          recordTrade(topOffer.price, lot, 'HAKA');
+          topOffer.lot = Math.max(150, topOffer.lot - lot);
+        }
+      } else if (phase < 27) {
+        // Fase Rebound Mean-Reversion menuju MA 25: HAKA beruntun & Bid-Up
+        const hakaLot = Math.floor(240 + Math.random() * 480);
+        recordTrade(topOffer.price, hakaLot, 'HAKA');
+        topOffer.lot -= hakaLot;
+        topBid.lot += Math.floor(140 + Math.random() * 220);
+
+        if (topOffer.lot <= 0 && state.bestOffer <= state.ma25Price - 15) {
+          shiftBookUp();
+        }
+      } else {
+        // Konsolidasi mendekati MA 25 sebelum siklus ulang
+        if (Math.random() > 0.52) {
+          const lot = Math.floor(70 + Math.random() * 140);
+          recordTrade(topOffer.price, lot, 'HAKA');
+        } else {
+          const lot = Math.floor(80 + Math.random() * 150);
+          recordTrade(topBid.price, lot, 'HAKI');
+        }
+      }
+
+      if (phase === 35) {
+        state.bestBid = SCENARIO_INFO.bnf_rebound.startPrice;
+        state.bestOffer = state.bestBid + getTickSize(state.bestBid);
+        buildOrderBookForScenario();
+      }
+    }
+
+    // Skenario 2: BNF Falling Knife / Fake Bid Trap
+    function simulateBnfFallingKnifeStep() {
+      const phase = state.tickCount % 28;
+      const topOffer = state.offers[0];
+      const topBid = state.bids[0];
+
+      if (phase < 10) {
+        // Pancingan Bid raksasa palsu di area -14% MA 25
+        if (Math.random() > 0.45) {
+          const lot = Math.floor(20 + Math.random() * 55);
+          recordTrade(topOffer.price, lot, 'HAKA');
+          topOffer.lot = Math.max(550, topOffer.lot - lot + 60);
+        } else {
+          const lot = Math.floor(45 + Math.random() * 110);
+          recordTrade(topBid.price, lot, 'HAKI');
+        }
+      } else if (phase === 10) {
+        // Cabut Fake Bid mendadak!
+        state.bids.forEach((b, idx) => {
+          if (idx < 4) {
+            b.lot = Math.floor(70 + Math.random() * 110);
+            b.freq = 2;
+            b.isFake = false;
+          }
+        });
+        showToast('Alert BNF Trap: Fake Bid raksasa dicabut! Waspada Falling Knife.', 'warning');
+      } else if (phase < 24) {
+        // Guyuran HAKI lanjutan meski sudah di bawah MA 25
+        const dumpLot = Math.floor(280 + Math.random() * 520);
+        recordTrade(topBid.price, dumpLot, 'HAKI');
+        topBid.lot -= dumpLot;
+        if (topBid.lot <= 0) shiftBookDown();
+      } else {
+        state.bestBid = SCENARIO_INFO.bnf_falling_knife.startPrice;
+        state.bestOffer = state.bestBid + getTickSize(state.bestBid);
+        buildOrderBookForScenario();
+      }
+    }
+
+    // Skenario 3: Laggard Catch-Up + Breakout Offer
+    function simulateLaggardBreakoutStep() {
+      const topOffer = state.offers[0];
+      const topBid = state.bids[0];
+
+      if (Math.random() > 0.3) {
+        const lot = Math.floor(210 + Math.random() * 430);
+        recordTrade(topOffer.price, lot, 'HAKA');
+        topOffer.lot -= lot;
+        topBid.lot += Math.floor(110 + Math.random() * 180);
+        if (topOffer.lot <= 0) {
+          if (state.bestOffer >= state.ma25Price) {
+            state.bestBid = SCENARIO_INFO.laggard_breakout.startPrice;
+            state.bestOffer = state.bestBid + getTickSize(state.bestBid);
+            buildOrderBookForScenario();
+          } else {
+            shiftBookUp();
+          }
+        }
+      } else {
+        const lot = Math.floor(40 + Math.random() * 90);
+        recordTrade(topBid.price, lot, 'HAKI');
+        topBid.lot = Math.max(900, topBid.lot - lot + 95);
+      }
+    }
+
+    // Skenario 4: Mean-Reversion Target / Distribusi Pucuk Pantulan
+    function simulateMeanReversionTpStep() {
+      const topOffer = state.offers[0];
+      const topBid = state.bids[0];
+
+      if (Math.random() > 0.55) {
+        // HAKA ritel di pucuk MA 25 diserap oleh Iceberg Offer
+        const lot = Math.floor(140 + Math.random() * 260);
+        recordTrade(topOffer.price, lot, 'HAKA');
+        topOffer.lot = Math.max(3200, topOffer.lot + 150);
+      } else {
+        // Tekanan HAKI dari trader BNF yang mengambil profit di area MA 25
+        const lot = Math.floor(250 + Math.random() * 480);
+        recordTrade(topBid.price, lot, 'HAKI');
+        topBid.lot -= lot;
+        if (topBid.lot <= 0) {
+          if (state.bestBid < 935) {
+            state.bestBid = SCENARIO_INFO.mean_reversion_tp.startPrice;
+            state.bestOffer = state.bestBid + getTickSize(state.bestBid);
+            buildOrderBookForScenario();
+          } else {
+            shiftBookDown();
+          }
+        }
+      }
+    }
+
+    // --- CEK EKSEKUSI ANTREAN BUY USER ---
+    function checkQueuedBuyExecution() {
+      if (!state.queuedBuy) return;
+      const q = state.queuedBuy;
+
+      if (state.bestOffer <= q.price || state.lastPrice < q.price) {
+        fillQueuedBuy(q.lot);
+        return;
+      }
+
+      const latestTrade = state.trades[0];
+      if (latestTrade && latestTrade.type === 'HAKI' && latestTrade.price === q.price) {
+        q.aheadLot -= latestTrade.lot;
+        if (q.aheadLot <= 0) {
+          fillQueuedBuy(q.lot);
+        }
+      }
+    }
+
+    function fillQueuedBuy(lotToFill) {
+      const q = state.queuedBuy;
+      if (!q) return;
+      const gross = q.price * lotToFill * 100;
+      const fee = gross * FEE_BUY;
+      const totalCost = gross + fee;
+
+      if (state.cash >= totalCost) {
+        const oldTotalCost = state.avgPrice * state.posLot * 100;
+        const newTotalLot = state.posLot + lotToFill;
+        state.avgPrice = (oldTotalCost + totalCost) / (newTotalLot * 100);
+        state.posLot = newTotalLot;
+        state.cash -= totalCost;
+
+        showToast(`Antrean Buy MATCH: ${lotToFill} lot @ Rp${formatNumber(q.price)}`, 'success');
+        evaluateActionFeedback('ANTRE_BUY', q.price, lotToFill);
+      }
+      state.queuedBuy = null;
+    }
+
+    // --- EVALUASI 4 SYARAT GABUNGAN BNF + TAPE READING ---
+    function getDeviationPct() {
+      return ((state.lastPrice - state.ma25Price) / state.ma25Price) * 100;
+    }
+
+    function updateChecklistItem(elementId, isValid, subText) {
+      const el = document.getElementById(elementId);
+      const icon = el.querySelector('.chk-icon');
+      const sub = el.querySelector('div > div:last-child');
+      if (subText) sub.textContent = subText;
+
+      if (isValid) {
+        el.classList.remove('border-terminal-border');
+        el.classList.add('border-emerald-500/50', 'bg-emerald-500/10');
+        icon.textContent = '[✓]';
+        icon.className = 'chk-icon font-mono font-bold text-emerald-400';
+      } else {
+        el.classList.remove('border-emerald-500/50', 'bg-emerald-500/10');
+        el.classList.add('border-terminal-border');
+        icon.textContent = '[ ]';
+        icon.className = 'chk-icon font-mono font-bold text-slate-500';
+      }
+    }
+
+    function analyzeMarketSignal() {
+      const devPct = getDeviationPct();
+      const hakaRatio = state.recentHakaLots / Math.max(1, state.recentHakaLots + state.recentHakiLots);
+      const topOffer = state.offers[0];
+      const topBid = state.bids[0];
+
+      // 4 Syarat Gabungan BNF + Tape Reading
+      const cond1_Ma25 = devPct <= -8.0; // Minimal -8% di bawah MA 25
+      const cond2_HakiSlow = hakaRatio >= 0.46; // Tekanan HAKI tidak lagi membabi buta
+      const cond3_BidHold = !topBid.isFake && topBid.lot >= 1000 && state.scenario !== 'bnf_falling_knife';
+      const cond4_HakaConfirm = hakaRatio >= 0.58;
+
+      updateChecklistItem('chkMa25', cond1_Ma25, `Saat ini: ${devPct.toFixed(1)}%`);
+      updateChecklistItem('chkHakiSlow', cond2_HakiSlow, cond2_HakiSlow ? 'Tekanan jual reda' : 'HAKI masih deras');
+      updateChecklistItem('chkBidHold', cond3_BidHold, cond3_BidHold ? `Bid ${formatNumber(topBid.lot)} kuat` : 'Bid rapuh / fake');
+      updateChecklistItem('chkHakaConfirm', cond4_HakaConfirm, `HAKA ${Math.round(hakaRatio * 100)}%`);
+
+      const signalCard = document.getElementById('signalCard');
+      const badge = document.getElementById('signalBadge');
+      const title = document.getElementById('signalTitle');
+      const desc = document.getElementById('signalDesc');
+      const indBnf = document.getElementById('indBnfStatus');
+      const indBid = document.getElementById('indBidDefense');
+      const indTape = document.getElementById('indTapeFlow');
+      const zoneBadge = document.getElementById('bnfZoneBadge');
+
+      // Update status zona BNF di header chart
+      if (devPct <= -14) {
+        zoneBadge.textContent = 'EXTREME BNF REBOUND ZONE (≤ -14%)';
+        zoneBadge.className = 'text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/40';
+        indBnf.textContent = 'Ekstrem Oversold';
+        indBnf.className = 'text-xs font-bold text-cyan-300 mt-0.5';
+      } else if (devPct <= -8) {
+        zoneBadge.textContent = 'BNF WATCHLIST OVERSOLD (-8% s/d -14%)';
+        zoneBadge.className = 'text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        indBnf.textContent = 'Oversold';
+        indBnf.className = 'text-xs font-bold text-amber-300 mt-0.5';
+      } else {
+        zoneBadge.textContent = 'AREA TARGET MEAN-REVERSION MA 25';
+        zoneBadge.className = 'text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/40';
+        indBnf.textContent = 'Dekat MA 25';
+        indBnf.className = 'text-xs font-bold text-purple-300 mt-0.5';
+      }
+
+      signalCard.classList.remove('border-emerald-500/60', 'border-rose-500/60', 'border-amber-500/60', 'border-terminal-border');
+
+      if (state.scenario === 'bnf_falling_knife' && (topBid.isFake || hakaRatio < 0.45)) {
+        signalCard.classList.add('border-rose-500/60');
+        badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-rose-500/20 text-rose-300 border border-rose-500/40';
+        badge.textContent = 'FALLING KNIFE TRAP';
+        title.textContent = 'Oversold BNF Tapi Terdeteksi Fake Bid!';
+        desc.textContent = 'Meski harga -14% di bawah MA 25, antrean Bid raksasa adalah spoofing. Jangan tangkap pisau jatuh sebelum ada absorption nyata.';
+        indBid.textContent = 'Fake / Dicabut';
+        indBid.className = 'text-xs font-bold text-rose-400 mt-0.5';
+        indTape.textContent = 'HAKI Deras';
+        indTape.className = 'text-xs font-bold text-rose-400 mt-0.5';
+      } else if (devPct > -4.0) {
+        signalCard.classList.add('border-rose-500/60');
+        badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-purple-500/20 text-purple-300 border border-purple-500/40';
+        badge.textContent = 'TARGET TP BNF (MA 25)';
+        title.textContent = 'Harga Sudah Mencapai Target Mean-Reversion';
+        desc.textContent = 'Jarak ke MA 25 sudah sempit dan Offer menebal. Dalam disiplin Kotegawa, area ini adalah zona Take Profit, bukan mengejar Buy.';
+        indBid.textContent = 'Menipis';
+        indBid.className = 'text-xs font-bold text-amber-300 mt-0.5';
+        indTape.textContent = 'Distribusi';
+        indTape.className = 'text-xs font-bold text-rose-400 mt-0.5';
+      } else if (cond1_Ma25 && cond2_HakiSlow && cond3_BidHold && cond4_HakaConfirm) {
+        signalCard.classList.add('border-emerald-500/60');
+        badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        badge.textContent = 'SINYAL BUY BNF VALID';
+        title.textContent = '4/4 Syarat Kotegawa + Tape Reading Terpenuhi!';
+        desc.textContent = 'Deviasi MA 25 ekstrem terkonfirmasi oleh Best Bid yang bertahan kuat dan rangkaian HAKA. Potensi pantulan menuju MA 25 terbuka!';
+        indBid.textContent = 'Refill Kuat';
+        indBid.className = 'text-xs font-bold text-emerald-400 mt-0.5';
+        indTape.textContent = 'HAKA Aktif';
+        indTape.className = 'text-xs font-bold text-emerald-400 mt-0.5';
+      } else {
+        signalCard.classList.add('border-terminal-border');
+        badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        badge.textContent = 'MENUNGGU KONFIRMASI';
+        title.textContent = 'Siapkan Antrean / Tunggu HAKA Pertama';
+        desc.textContent = 'Area diskon MA 25 sudah menarik, pastikan Best Bid bertahan saat diuji dan mulai muncul penyerapan Offer sebelum klik Buy.';
+        indBid.textContent = cond3_BidHold ? 'Bertahan' : 'Diuji';
+        indBid.className = 'text-xs font-bold text-amber-300 mt-0.5';
+        indTape.textContent = 'Transisi';
+        indTape.className = 'text-xs font-bold text-slate-200 mt-0.5';
+      }
+    }
+
+    // --- EVALUASI MENTOR GABUNGAN BNF + ORDER BOOK ---
+    function evaluateActionFeedback(actionType, price, lot, pnlNet = 0) {
+      const box = document.getElementById('feedbackBox');
+      const devPct = getDeviationPct();
+      const hakaRatio = state.recentHakaLots / Math.max(1, state.recentHakaLots + state.recentHakiLots);
+      let msg = '';
+
+      if (actionType === 'BUY_HAKA' || actionType === 'ANTRE_BUY') {
+        const modeLabel = actionType === 'BUY_HAKA' ? 'Buy HAKA' : 'Antre Buy';
+        if (state.scenario === 'bnf_falling_knife') {
+          msg = `<span class="text-rose-400 font-bold">[Jebakan Falling Knife!]</span> Anda melakukan ${modeLabel} di Rp${formatNumber(price)} (${devPct.toFixed(1)}% dari MA 25) saat Bid raksasa adalah <strong>Fake Bid / Spoofing</strong>. Kotegawa selalu menunggu tekanan jual berhenti nyata sebelum masuk. Segera Cut Loss jika Bid dicabut!`;
+        } else if (devPct > -4.0) {
+          msg = `<span class="text-rose-400 font-bold">[Terlambat — Dekat Target MA 25]</span> Anda ${modeLabel} di Rp${formatNumber(price)} saat jarak ke MA 25 tinggal ${Math.abs(devPct).toFixed(1)}%. Rasio Risk/Reward tidak lagi ideal karena pantulan sudah mendekati tujuan akhirnya.`;
+        } else if (devPct <= -8.0 && hakaRatio >= 0.54) {
+          msg = `<span class="text-emerald-400 font-bold">[Setup Kotegawa × Tape Presisi!]</span> ${modeLabel} di Rp${formatNumber(price)} (${lot} lot) menangkap deviasi MA 25 (${devPct.toFixed(1)}%) tepat saat HAKI mereda dan HAKA mulai memantulkan harga. Targetkan Take Profit bertahap mendekati MA 25 (Rp${formatNumber(state.ma25Price)}).`;
+        } else {
+          msg = `<span class="text-amber-300 font-bold">[Entry Awal di Zona BNF]</span> Anda masuk di Rp${formatNumber(price)} (${devPct.toFixed(1)}% di bawah MA 25). Diskon MA 25 sudah bagus, namun pastikan Best Bid di bawah Anda terus terisi ulang (refill) dan jangan averaging down jika jebol.`;
+        }
+      } else if (actionType === 'SELL') {
+        if (pnlNet > 0) {
+          msg = `<span class="text-emerald-400 font-bold">[Mean-Reversion Profit +${formatRupiah(pnlNet)}]</span> Eksekusi jual di Rp${formatNumber(price)} berhasil mengunci cuan pantulan BNF bersih setelah fee beli & jual! Disiplin keluar sebelum Offer kembali menebal.`;
+        } else if (pnlNet < 0) {
+          msg = `<span class="text-sky-300 font-bold">[Disiplin Cut Loss ${formatRupiah(pnlNet)}]</span> Anda menutup posisi di Rp${formatNumber(price)}. Dalam teknik BNF modern, membatasi rugi saat struktur Bid gagal bertahan menyelamatkan modal dari kejatuhan lanjutan.`;
+        } else {
+          msg = `<span class="text-slate-300 font-bold">[Break Even]</span> Posisi ditutup impas di Rp${formatNumber(price)}.`;
+        }
+      }
+
+      box.innerHTML = msg;
+    }
+
+    // --- EKSEKUSI ORDER USER ---
+    function handleBuyHaka() {
+      const lot = parseInt(document.getElementById('orderLotInput').value, 10);
+      if (!lot || lot <= 0) {
+        showToast('Masukkan jumlah lot yang valid.', 'error');
+        return;
+      }
+      const execPrice = state.bestOffer;
+      const gross = execPrice * lot * 100;
+      const fee = gross * FEE_BUY;
+      const totalCost = gross + fee;
+
+      if (totalCost > state.cash) {
+        showToast('Buying Power (Cash) tidak mencukupi!', 'error');
+        return;
+      }
+
+      const oldTotalCost = state.avgPrice * state.posLot * 100;
+      const newTotalLot = state.posLot + lot;
+      state.avgPrice = (oldTotalCost + totalCost) / (newTotalLot * 100);
+      state.posLot = newTotalLot;
+      state.cash -= totalCost;
+
+      recordTrade(execPrice, lot, 'HAKA');
+      state.offers[0].lot -= lot;
+      if (state.offers[0].lot <= 0) shiftBookUp();
+
+      showToast(`BUY HAKA Berhasil: ${lot} lot @ Rp${formatNumber(execPrice)}`, 'success');
+      evaluateActionFeedback('BUY_HAKA', execPrice, lot);
+      renderAll();
+    }
+
+    function handleQueueBuy() {
+      const lot = parseInt(document.getElementById('orderLotInput').value, 10);
+      const price = parseInt(document.getElementById('orderPriceInput').value, 10);
+
+      if (!lot || lot <= 0 || !price || price <= 0) {
+        showToast('Harga atau lot order tidak valid.', 'error');
+        return;
+      }
+
+      if (state.queuedBuy) {
+        showToast('Batalkan antrean beli sebelumnya terlebih dahulu.', 'warning');
+        return;
+      }
+
+      if (price >= state.bestOffer) {
+        handleBuyHaka();
+        return;
+      }
+
+      const estCost = price * lot * 100 * (1 + FEE_BUY);
+      if (estCost > state.cash) {
+        showToast('Buying Power tidak cukup untuk antrean ini.', 'error');
+        return;
+      }
+
+      const matchingBidLevel = state.bids.find(b => b.price === price);
+      const aheadLot = matchingBidLevel ? Math.floor(matchingBidLevel.lot * 0.4) : 150;
+
+      state.queuedBuy = { price, lot, aheadLot };
+      showToast(`Antre Buy dipasang: ${lot} lot @ Rp${formatNumber(price)}`, 'info');
+      renderAll();
+    }
+
+    function handleSellHaki() {
+      if (state.posLot <= 0) {
+        showToast('Anda tidak memiliki posisi saham untuk dijual.', 'warning');
+        return;
+      }
+
+      const inputLot = parseInt(document.getElementById('orderLotInput').value, 10);
+      const sellLot = (!inputLot || inputLot <= 0) ? state.posLot : Math.min(inputLot, state.posLot);
+      const execPrice = state.bestBid;
+
+      const grossSell = execPrice * sellLot * 100;
+      const sellFee = grossSell * FEE_SELL;
+      const netProceeds = grossSell - sellFee;
+
+      const costBasis = state.avgPrice * sellLot * 100;
+      const realized = netProceeds - costBasis;
+
+      state.cash += netProceeds;
+      state.realizedPnl += realized;
+      state.posLot -= sellLot;
+      if (state.posLot === 0) state.avgPrice = 0;
+
+      recordTrade(execPrice, sellLot, 'HAKI');
+      state.bids[0].lot -= sellLot;
+      if (state.bids[0].lot <= 0) shiftBookDown();
+
+      showToast(`SELL HAKI: ${sellLot} lot @ Rp${formatNumber(execPrice)} (${realized >= 0 ? '+' : ''}${formatRupiah(realized)})`, realized >= 0 ? 'success' : 'error');
+      evaluateActionFeedback('SELL', execPrice, sellLot, realized);
+      renderAll();
+    }
+
+    function handleCancelQueue() {
+      if (!state.queuedBuy) {
+        showToast('Tidak ada antrean beli yang aktif.', 'info');
+        return;
+      }
+      state.queuedBuy = null;
+      showToast('Antrean beli dibatalkan.', 'info');
+      renderAll();
+    }
+
+    // --- RENDER GRAFIK CANDLESTICK + GARIS MA 25 & ZONA DEVIASI BNF ---
+    function renderBnfChart() {
+      const canvas = document.getElementById('bnfChartCanvas');
+      if (!canvas) return;
+      const parent = canvas.parentElement;
+      const dpr = window.devicePixelRatio || 1;
+      const width = parent.clientWidth;
+      const height = parent.clientHeight;
+
+      if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+      }
+
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      // Background
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(0, 0, width, height);
+
+      const allCandles = [...state.candles];
+      if (state.currentCandle) allCandles.push(state.currentCandle);
+
+      const ma25 = state.ma25Price;
+      const band10 = ma25 * 0.90; // -10% MA 25
+      const band15 = ma25 * 0.85; // -15% MA 25
+
+      let minP = Math.min(band15 * 0.98, ...allCandles.map(c => c.low));
+      let maxP = Math.max(ma25 * 1.03, ...allCandles.map(c => c.high));
+      if (maxP <= minP) maxP = minP + 20;
+
+      const padLeft = 14;
+      const padRight = 68;
+      const padTop = 16;
+      const padBottom = 18;
+      const plotW = width - padLeft - padRight;
+      const plotH = height - padTop - padBottom;
+
+      const priceToY = (p) => padTop + ((maxP - p) / (maxP - minP)) * plotH;
+
+      // Zona arsir Extreme BNF Rebound (-10% s/d -15% di bawah MA 25)
+      const yBand10 = priceToY(band10);
+      const yBand15 = priceToY(band15);
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.08)';
+      ctx.fillRect(padLeft, yBand10, plotW, Math.max(4, yBand15 - yBand10));
+
+      // Garis horizontal referensi: MA 25, -10%, -15%
+      const drawRefLine = (price, color, label, dashed = false) => {
+        const y = priceToY(price);
+        ctx.save();
+        ctx.beginPath();
+        if (dashed) ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = dashed ? 1 : 1.8;
+        ctx.moveTo(padLeft, y);
+        ctx.lineTo(width - padRight, y);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = color;
+        ctx.font = '600 10px "JetBrains Mono", monospace';
+        ctx.fillText(`${label} ${formatNumber(price)}`, width - padRight + 6, y + 3);
+      };
+
+      drawRefLine(ma25, '#22d3ee', 'MA25', false);
+      drawRefLine(band10, 'rgba(251, 191, 36, 0.7)', '-10%', true);
+      drawRefLine(band15, 'rgba(52, 211, 153, 0.75)', '-15%', true);
+
+      // Gambar Candlestick
+      const count = allCandles.length;
+      const stepX = plotW / Math.max(count, 20);
+      const candleW = Math.max(3, Math.min(11, stepX * 0.62));
+
+      allCandles.forEach((c, idx) => {
+        const xCenter = padLeft + idx * stepX + stepX / 2;
+        const yOpen = priceToY(c.open);
+        const yClose = priceToY(c.close);
+        const yHigh = priceToY(c.high);
+        const yLow = priceToY(c.low);
+
+        const isBull = c.close >= c.open;
+        const color = isBull ? '#10b981' : '#f43f5e';
+
+        // Wick
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(xCenter, yHigh);
+        ctx.lineTo(xCenter, yLow);
+        ctx.stroke();
+
+        // Body
+        ctx.fillStyle = color;
+        const bodyTop = Math.min(yOpen, yClose);
+        const bodyH = Math.max(2, Math.abs(yClose - yOpen));
+        ctx.fillRect(xCenter - candleW / 2, bodyTop, candleW, bodyH);
+      });
+
+      // Tag harga terakhir di sumbu kanan
+      const yLast = priceToY(state.lastPrice);
+      ctx.fillStyle = state.lastPrice >= state.openPrice ? '#10b981' : '#f43f5e';
+      ctx.fillRect(width - padRight + 2, yLast - 9, padRight - 6, 18);
+      ctx.fillStyle = '#090d16';
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      ctx.fillText(formatNumber(state.lastPrice), width - padRight + 7, yLast + 3);
+
+      ctx.restore();
+    }
+
+    // --- RENDER UI ---
+    function renderAll() {
+      renderHeaderStats();
+      renderBnfChart();
+      renderOrderBook();
+      renderRunningTrade();
+      renderPortfolioAndButtons();
+      analyzeMarketSignal();
+    }
+
+    function renderHeaderStats() {
+      const tick = getTickSize(state.lastPrice);
+      const devPct = getDeviationPct();
+      const upsideToMa = ((state.ma25Price - state.lastPrice) / state.lastPrice) * 100;
+      const colorClass = devPct <= -10 ? 'text-cyan-300' : devPct < 0 ? 'text-rose-400' : 'text-emerald-400';
+
+      document.getElementById('tickFractionBadge').textContent = `Fraksi: Rp${tick}`;
+      document.getElementById('ma25HeaderText').textContent = formatNumber(state.ma25Price);
+      document.getElementById('chartMa25Val').textContent = `Rp${formatNumber(state.ma25Price)}`;
+
+      const lastEl = document.getElementById('lastPriceDisplay');
+      lastEl.textContent = formatNumber(state.lastPrice);
+      lastEl.className = `font-mono font-bold text-lg sm:text-xl leading-none ${state.lastPrice >= state.openPrice ? 'text-emerald-400' : 'text-rose-400'}`;
+
+      const devBadge = document.getElementById('maDeviationBadge');
+      devBadge.textContent = `Deviasi: ${devPct >= 0 ? '+' : ''}${devPct.toFixed(2)}%`;
+      devBadge.className = `font-mono text-[11px] font-bold mt-0.5 ${colorClass}`;
+
+      const chartDevEl = document.getElementById('chartDevVal');
+      chartDevEl.textContent = `${devPct >= 0 ? '+' : ''}${devPct.toFixed(2)}%`;
+      chartDevEl.className = `font-bold ${colorClass}`;
+
+      const chartUpEl = document.getElementById('chartUpsideVal');
+      chartUpEl.textContent = `${upsideToMa >= 0 ? '+' : ''}${upsideToMa.toFixed(2)}%`;
+      chartUpEl.className = `font-bold ${upsideToMa > 0 ? 'text-emerald-400' : 'text-slate-400'}`;
+    }
+
+    function renderOrderBook() {
+      const tick = getTickSize(state.bestBid);
+      const spread = state.bestOffer - state.bestBid;
+      const spreadTicks = Math.max(1, Math.round(spread / tick));
+      document.getElementById('spreadDisplay').textContent = `${spreadTicks} tick (Rp${formatNumber(spread)})`;
+      document.getElementById('totalVolumeDisplay').textContent = formatNumber(state.totalVolume);
+
+      const totalBidLot = state.bids.reduce((sum, b) => sum + b.lot, 0);
+      const totalOfferLot = state.offers.reduce((sum, o) => sum + o.lot, 0);
+      const totalAll = Math.max(1, totalBidLot + totalOfferLot);
+      const bidPct = Math.round((totalBidLot / totalAll) * 100);
+      const offerPct = 100 - bidPct;
+
+      document.getElementById('totalBidLotText').textContent = formatNumber(totalBidLot);
+      document.getElementById('bidPctText').textContent = `${bidPct}%`;
+      document.getElementById('totalOfferLotText').textContent = formatNumber(totalOfferLot);
+      document.getElementById('offerPctText').textContent = `${offerPct}%`;
+      document.getElementById('bidRatioBar').style.width = `${bidPct}%`;
+
+      const maxLot = Math.max(
+        ...state.bids.map(b => b.lot),
+        ...state.offers.map(o => o.lot),
+        1000
+      );
+
+      const container = document.getElementById('orderBookBody');
+      let html = '';
+
+      const rows = Math.min(state.bids.length, state.offers.length);
+      for (let i = 0; i < rows; i++) {
+        const b = state.bids[i];
+        const o = state.offers[i];
+        const bBarWidth = Math.min(100, Math.round((b.lot / maxLot) * 100));
+        const oBarWidth = Math.min(100, Math.round((o.lot / maxLot) * 100));
+
+        const bPriceColor = b.price > state.openPrice ? 'text-emerald-400' : b.price < state.openPrice ? 'text-rose-400' : 'text-amber-300';
+        const oPriceColor = o.price > state.openPrice ? 'text-emerald-400' : o.price < state.openPrice ? 'text-rose-400' : 'text-amber-300';
+
+        const isUserQueuedHere = state.queuedBuy && state.queuedBuy.price === b.price;
+        const displayBidLot = isUserQueuedHere ? b.lot + state.queuedBuy.lot : b.lot;
+
+        html += `
+          <div class="grid grid-cols-12 items-center px-3 py-2 hover:bg-terminal-hover/70 transition select-none">
+            <!-- BID SIDE -->
+            <div class="col-span-2 text-left text-slate-500 text-xs">${b.freq}</div>
+            <div class="col-span-2 text-right relative pr-1.5">
+              <div class="absolute inset-y-0 right-0 bg-emerald-500/20 rounded-l" style="width: ${bBarWidth}%"></div>
+              <span class="relative z-10 font-semibold ${isUserQueuedHere ? 'text-sky-300 underline' : 'text-slate-200'}">${formatNumber(displayBidLot)}</span>
+            </div>
+            <div onclick="setOrderPrice(${b.price})" class="col-span-2 text-right pr-2 border-r border-terminal-border font-bold ${bPriceColor} cursor-pointer hover:underline" title="Klik untuk set harga beli Rp${b.price}">
+              ${formatNumber(b.price)}
+            </div>
+
+            <!-- OFFER SIDE -->
+            <div onclick="setOrderPrice(${o.price})" class="col-span-2 text-left pl-2 font-bold ${oPriceColor} cursor-pointer hover:underline" title="Klik untuk set harga beli Rp${o.price}">
+              ${formatNumber(o.price)}
+            </div>
+            <div class="col-span-2 text-right relative pl-1.5">
+              <div class="absolute inset-y-0 left-0 bg-rose-500/20 rounded-r" style="width: ${oBarWidth}%"></div>
+              <span class="relative z-10 font-semibold ${o.isWall && o.lot > 3000 ? 'text-amber-300' : 'text-slate-200'}">${formatNumber(o.lot)}</span>
+            </div>
+            <div class="col-span-2 text-right text-slate-500 text-xs">${o.freq}</div>
+          </div>
+        `;
+      }
+
+      container.innerHTML = html;
+
+      // Badge antrean aktif
+      const queueBadge = document.getElementById('myQueueBadge');
+      if (state.queuedBuy) {
+        queueBadge.classList.remove('hidden');
+        queueBadge.textContent = `Antre Buy: ${state.queuedBuy.lot} lot @ Rp${formatNumber(state.queuedBuy.price)}`;
+      } else {
+        queueBadge.classList.add('hidden');
+      }
+    }
+
+    function renderRunningTrade() {
+      document.getElementById('hakaSpeedText').textContent = `HAKA: ${formatNumber(state.recentHakaLots)}`;
+      document.getElementById('hakiSpeedText').textContent = `HAKI: ${formatNumber(state.recentHakiLots)}`;
+
+      const totalRecent = Math.max(1, state.recentHakaLots + state.recentHakiLots);
+      const hakaPct = Math.round((state.recentHakaLots / totalRecent) * 100);
+      document.getElementById('tapePressureBar').style.width = `${hakaPct}%`;
+
+      const listEl = document.getElementById('runningTradeList');
+      let html = '';
+      state.trades.slice(0, 26).forEach((t, idx) => {
+        const isHaka = t.type === 'HAKA';
+        const rowBg = idx === 0 ? (isHaka ? 'flash-green' : 'flash-red') : '';
+        const textColor = isHaka ? 'text-emerald-400' : 'text-rose-400';
+        const isBigLot = t.lot >= 250;
+
+        html += `
+          <div class="grid grid-cols-12 items-center px-3 py-1.5 ${rowBg} ${isBigLot ? 'bg-slate-800/40 font-bold' : ''}">
+            <div class="col-span-3 text-slate-500 text-[11px]">${t.time}</div>
+            <div class="col-span-3 text-right ${textColor}">${formatNumber(t.price)}</div>
+            <div class="col-span-3 text-right ${isBigLot ? 'text-white' : 'text-slate-300'}">${formatNumber(t.lot)}</div>
+            <div class="col-span-3 text-right text-[11px] font-semibold ${textColor}">${t.type}</div>
+          </div>
+        `;
+      });
+      listEl.innerHTML = html;
+    }
+
+    function renderPortfolioAndButtons() {
+      document.getElementById('cashDisplay').textContent = formatRupiah(state.cash);
+      document.getElementById('posLotDisplay').textContent = formatNumber(state.posLot);
+      document.getElementById('avgPriceDisplay').textContent = state.posLot > 0 ? `Avg: Rp${formatNumber(state.avgPrice)}` : 'Avg: -';
+
+      // Estimasi Risk/Reward menuju Target MA 25 dengan Stop Loss 2 tick di bawah Best Bid
+      const tick = getTickSize(state.bestBid);
+      const entryRef = state.bestOffer;
+      const stopRef = Math.max(50, state.bestBid - 2 * tick);
+      const riskPerShare = Math.max(tick, entryRef - stopRef);
+      const rewardPerShare = Math.max(0, state.ma25Price - entryRef);
+      const rrRatio = (rewardPerShare / riskPerShare).toFixed(1);
+
+      document.getElementById('rrTargetPrice').textContent = `Rp${formatNumber(state.ma25Price)}`;
+      const rrEl = document.getElementById('rrRatioDisplay');
+      rrEl.textContent = rewardPerShare > 0 ? `1 : ${rrRatio}` : 'Target Tercapai';
+      rrEl.className = `font-bold ml-1 ${parseFloat(rrRatio) >= 2.0 ? 'text-emerald-400' : 'text-amber-300'}`;
+
+      // Hitung Unrealized PnL jika dijual di Best Bid saat ini (sudah dipotong fee jual)
+      const unrealizedEl = document.getElementById('unrealizedPnlDisplay');
+      if (state.posLot > 0) {
+        const grossExit = state.bestBid * state.posLot * 100;
+        const netExit = grossExit * (1 - FEE_SELL);
+        const totalEntryCost = state.avgPrice * state.posLot * 100;
+        const uPnl = netExit - totalEntryCost;
+        const uPct = ((uPnl / totalEntryCost) * 100).toFixed(2);
+
+        unrealizedEl.textContent = `${uPnl >= 0 ? '+' : ''}${formatRupiah(uPnl)} (${uPnl >= 0 ? '+' : ''}${uPct}%)`;
+        unrealizedEl.className = `text-sm sm:text-base font-bold mt-0.5 ${uPnl > 0 ? 'text-emerald-400' : uPnl < 0 ? 'text-rose-400' : 'text-slate-300'}`;
+      } else {
+        unrealizedEl.textContent = 'Rp0 (0.00%)';
+        unrealizedEl.className = 'text-sm sm:text-base font-bold text-slate-300 mt-0.5';
+      }
+
+      const realizedEl = document.getElementById('realizedPnlDisplay');
+      realizedEl.textContent = `${state.realizedPnl >= 0 ? '+' : ''}${formatRupiah(state.realizedPnl)}`;
+      realizedEl.className = `text-sm sm:text-base font-bold mt-0.5 ${state.realizedPnl > 0 ? 'text-emerald-400' : state.realizedPnl < 0 ? 'text-rose-400' : 'text-slate-300'}`;
+
+      // Update tombol cepat
+      document.getElementById('btnBestOfferSub').textContent = `@ Rp${formatNumber(state.bestOffer)}`;
+      document.getElementById('btnBestBidSub').textContent = `@ Rp${formatNumber(state.bestBid)}`;
+      document.getElementById('btnSellBidSub').textContent = state.posLot > 0 ? `${state.posLot} lot @ Rp${formatNumber(state.bestBid)}` : 'Tidak ada posisi';
+      document.getElementById('btnCancelSub').textContent = state.queuedBuy ? `${state.queuedBuy.lot} lot @ Rp${formatNumber(state.queuedBuy.price)}` : '0 lot antre';
+
+      updateEstOrderValue();
+    }
+
+    function updateEstOrderValue() {
+      const price = parseInt(document.getElementById('orderPriceInput').value, 10) || state.bestOffer;
+      const lot = parseInt(document.getElementById('orderLotInput').value, 10) || 0;
+      const est = price * lot * 100 * (1 + FEE_BUY);
+      document.getElementById('estValueDisplay').textContent = formatRupiah(est);
+    }
+
+    function setOrderPrice(price) {
+      document.getElementById('orderPriceInput').value = price;
+      updateEstOrderValue();
+    }
+
+    // --- TOAST NOTIFICATION ---
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const styles = {
+        success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200',
+        error: 'bg-rose-950/95 border-rose-500/60 text-rose-200',
+        warning: 'bg-amber-950/95 border-amber-500/60 text-amber-200',
+        info: 'bg-slate-900/95 border-sky-500/60 text-sky-200'
+      };
+      toast.className = `px-4 py-2.5 rounded-xl border text-xs font-medium shadow-xl backdrop-blur-md transition-all duration-300 ${styles[type] || styles.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    // --- TIMER & EVENT LISTENERS ---
+    function bindEvent(id, event, handler) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener(event, handler);
+    }
+
+    function startLoop() {
+      if (state.timerId) clearInterval(state.timerId);
+      state.timerId = setInterval(stepSimulation, state.speedMs);
+    }
+
+    bindEvent('scenarioSelect', 'change', (e) => {
+      initScenario(e.target.value);
+      showToast(`Skenario diganti: ${e.target.options[e.target.selectedIndex].text}`, 'info');
+    });
+
+    document.querySelectorAll('.speed-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.speed-btn').forEach(b => {
+          b.classList.remove('bg-slate-700', 'text-white', 'font-semibold');
+          b.classList.add('text-slate-400');
+        });
+        btn.classList.add('bg-slate-700', 'text-white', 'font-semibold');
+        btn.classList.remove('text-slate-400');
+        state.speedMs = parseInt(btn.dataset.speed, 10);
+        startLoop();
+      });
+    });
+
+    bindEvent('togglePlayBtn', 'click', () => {
+      state.isPlaying = !state.isPlaying;
+      const btn = document.getElementById('togglePlayBtn');
+      const icon = document.getElementById('playIcon');
+      const text = document.getElementById('playText');
+      const dot = document.getElementById('liveDot');
+
+      if (state.isPlaying) {
+        if (icon) icon.textContent = '❚❚';
+        if (text) text.textContent = 'Pause';
+        if (btn) btn.classList.replace('bg-amber-400', 'bg-emerald-500');
+        if (dot) {
+          dot.classList.add('animate-pulse', 'bg-emerald-400');
+          dot.classList.remove('bg-amber-400');
+        }
+      } else {
+        if (icon) icon.textContent = '▶';
+        if (text) text.textContent = 'Lanjut';
+        if (btn) btn.classList.replace('bg-emerald-500', 'bg-amber-400');
+        if (dot) {
+          dot.classList.remove('animate-pulse', 'bg-emerald-400');
+          dot.classList.add('bg-amber-400');
+        }
+      }
+    });
+
+    bindEvent('resetSimBtn', 'click', () => {
+      state.cash = INITIAL_CASH;
+      state.posLot = 0;
+      state.avgPrice = 0;
+      state.realizedPnl = 0;
+      state.queuedBuy = null;
+      initScenario(state.scenario);
+      showToast('Simulasi dan modal virtual Rp100.000.000 di-reset.', 'info');
+    });
+
+    // Order price & lot steppers
+    bindEvent('decPriceBtn', 'click', () => {
+      const input = document.getElementById('orderPriceInput');
+      if (!input) return;
+      const val = parseInt(input.value, 10) || state.bestBid;
+      const tick = getTickSize(val - 1);
+      input.value = Math.max(50, val - tick);
+      updateEstOrderValue();
+    });
+
+    bindEvent('incPriceBtn', 'click', () => {
+      const input = document.getElementById('orderPriceInput');
+      if (!input) return;
+      const val = parseInt(input.value, 10) || state.bestOffer;
+      const tick = getTickSize(val);
+      input.value = val + tick;
+      updateEstOrderValue();
+    });
+
+    bindEvent('decLotBtn', 'click', () => {
+      const input = document.getElementById('orderLotInput');
+      if (!input) return;
+      const val = parseInt(input.value, 10) || 1;
+      input.value = Math.max(1, val - 5);
+      updateEstOrderValue();
+    });
+
+    bindEvent('incLotBtn', 'click', () => {
+      const input = document.getElementById('orderLotInput');
+      if (!input) return;
+      const val = parseInt(input.value, 10) || 0;
+      input.value = val + 5;
+      updateEstOrderValue();
+    });
+
+    document.querySelectorAll('.preset-lot').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const input = document.getElementById('orderLotInput');
+        if (input) input.value = btn.dataset.lot;
+        updateEstOrderValue();
+      });
+    });
+
+    bindEvent('maxLotBtn', 'click', () => {
+      const priceInput = document.getElementById('orderPriceInput');
+      const lotInput = document.getElementById('orderLotInput');
+      if (!priceInput || !lotInput) return;
+      const price = parseInt(priceInput.value, 10) || state.bestOffer;
+      const maxAffordable = Math.floor(state.cash / (price * 100 * (1 + FEE_BUY)));
+      lotInput.value = Math.max(1, maxAffordable);
+      updateEstOrderValue();
+    });
+
+    bindEvent('orderPriceInput', 'input', updateEstOrderValue);
+    bindEvent('orderLotInput', 'input', updateEstOrderValue);
+
+    // Execution button listeners
+    bindEvent('buyHakaBtn', 'click', handleBuyHaka);
+    bindEvent('buyBidBtn', 'click', handleQueueBuy);
+    bindEvent('sellHakiBtn', 'click', handleSellHaki);
+    bindEvent('cancelQueueBtn', 'click', handleCancelQueue);
+
+    // Modal listeners
+    const guideModal = document.getElementById('guideModal');
+    bindEvent('openGuideBtn', 'click', () => guideModal && guideModal.classList.remove('hidden'));
+    bindEvent('closeGuideBtn', 'click', () => guideModal && guideModal.classList.add('hidden'));
+    bindEvent('gotItBtn', 'click', () => guideModal && guideModal.classList.add('hidden'));
+    if (guideModal) {
+      guideModal.addEventListener('click', (e) => {
+        if (e.target === guideModal) guideModal.classList.add('hidden');
+      });
+    }
+
+    // Boot application
+    window.addEventListener('DOMContentLoaded', () => {
+      initScenario('bnf_rebound');
+      startLoop();
+    });
+
+    window.addEventListener('resize', () => {
+      renderBnfChart();
+    });
+  </script>
+</body>
+</html>
